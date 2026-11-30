@@ -1,0 +1,340 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AdminRole {
+  ADMIN
+  MODERATOR
+}
+
+enum ProductAvailability {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+enum BlogPostStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model AdminUser {
+  id           String @id @default(uuid()) @db.Uuid
+  name         String @db.VarChar(150)
+  email        String @unique @db.VarChar(255)
+  passwordHash String
+
+  role        AdminRole @default(MODERATOR)
+  isActive    Boolean   @default(true)
+  lastLoginAt DateTime?
+
+  passwordChangedAt DateTime?
+
+  sessions AdminSession[]
+
+  // Blog category relationships
+  blogCategoriesCreated BlogCategory[] @relation("BlogCategoryCreatedBy")
+  blogCategoriesUpdated BlogCategory[] @relation("BlogCategoryUpdatedBy")
+
+  // Blog post relationships
+  blogPostsCreated BlogPost[] @relation("BlogPostCreatedBy")
+  blogPostsUpdated BlogPost[] @relation("BlogPostUpdatedBy")
+
+  // Product category relationships
+  categoriesCreated Category[] @relation("CategoryCreatedBy")
+  categoriesUpdated Category[] @relation("CategoryUpdatedBy")
+
+  // Product relationships
+  productsCreated Product[] @relation("ProductCreatedBy")
+  productsUpdated Product[] @relation("ProductUpdatedBy")
+
+  // FAQ category relationships
+  faqCategoriesCreated FaqCategory[] @relation("FaqCategoryCreatedBy")
+  faqCategoriesUpdated FaqCategory[] @relation("FaqCategoryUpdatedBy")
+
+  // FAQ relationships
+  faqsCreated Faq[] @relation("FaqCreatedBy")
+  faqsUpdated Faq[] @relation("FaqUpdatedBy")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([isActive])
+  @@map("admin_users")
+}
+
+model AdminSession {
+  id          String @id @default(uuid()) @db.Uuid
+  adminUserId String @db.Uuid
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  userAgent String? @db.Text
+  ipAddress String? @db.VarChar(45)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
+}
+
+// ================================================
+// PRODUCT CATEGORY
+// ================================================
+
+model Category {
+  id          String @id @default(uuid()) @db.Uuid
+  name        String @db.VarChar(150)
+  slug        String @unique @db.VarChar(180)
+  image       Json   @db.JsonB
+  description String @db.Text
+
+  // Category ordering
+  sortOrder Int @default(0)
+
+  // Self-referencing category hierarchy
+  parentId String?    @db.Uuid
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryHierarchy")
+
+  isActive Boolean @default(true)
+
+  // Product relationship
+  products Product[]
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("CategoryCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("CategoryUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([parentId])
+  @@index([parentId, sortOrder])
+  @@index([isActive])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("categories")
+}
+
+// ================================================
+// PRODUCT
+// ================================================
+
+model Product {
+  id          String @id @default(uuid()) @db.Uuid
+  name        String @db.VarChar(180)
+  slug        String @unique @db.VarChar(200)
+  description String @db.Text
+
+  // Multiple Cloudinary images
+  images Json @db.JsonB
+
+  // Optional YouTube video
+  videoUrl String? @db.VarChar(500)
+
+  // Pricing
+  price     Decimal? @db.Decimal(10, 2)
+  showPrice Boolean  @default(true)
+
+  // Availability
+  availability ProductAvailability @default(AVAILABLE)
+
+  // Product category relationship
+  categoryId String   @db.Uuid
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("ProductCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("ProductUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([availability])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@index([createdAt])
+  @@map("products")
+}
+
+// ================================================
+// FAQ CATEGORY
+// ================================================
+
+model FaqCategory {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @db.VarChar(150)
+  slug        String  @unique @db.VarChar(180)
+  description String? @db.Text
+
+  // Independent ordering of FAQ categories
+  sortOrder Int
+
+  isActive Boolean @default(true)
+
+  // FAQ relationship
+  faqs Faq[]
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("FaqCategoryCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("FaqCategoryUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Unique position across FAQ categories
+  @@unique([sortOrder])
+  @@index([isActive, sortOrder])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("faq_categories")
+}
+
+// ================================================
+// FAQ
+// ================================================
+
+model Faq {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Every FAQ belongs to exactly one FAQ category
+  categoryId String      @db.Uuid
+  category   FaqCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  question String @db.VarChar(500)
+  answer   String @db.Text
+
+  // Independent ordering inside each FAQ category
+  sortOrder Int
+
+  isPublished Boolean @default(false)
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("FaqCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("FaqUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Unique position within the same FAQ category
+  @@unique([categoryId, sortOrder])
+  @@index([categoryId, isPublished, sortOrder])
+  @@index([isPublished])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("faqs")
+}
+
+// ================================================
+// BLOG CATEGORY
+// ================================================
+
+model BlogCategory {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @db.VarChar(150)
+  nameBn      String? @db.VarChar(150)
+  slug        String  @unique @db.VarChar(180)
+  description String? @db.Text
+
+  // Independent ordering of blog categories
+  sortOrder Int
+
+  isActive Boolean @default(true)
+
+  // Blog post relationship
+  posts BlogPost[]
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("BlogCategoryCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("BlogCategoryUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([sortOrder])
+  @@index([isActive, sortOrder])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("blog_categories")
+}
+
+// ================================================
+// BLOG POST
+// ================================================
+
+model BlogPost {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Blog content
+  title   String  @db.VarChar(250)
+  titleBn String? @db.VarChar(250)
+  slug    String  @unique @db.VarChar(280)
+
+  excerpt String? @db.Text
+  content String  @db.Text
+
+  // Cloudinary cover image: { url, publicId }
+  coverImage Json? @db.JsonB
+
+  // Blog category relationship
+  categoryId String       @db.Uuid
+  category   BlogCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  // Public author name
+  author String @default("RP Golden Fish") @db.VarChar(150)
+
+  // Publishing
+  status      BlogPostStatus @default(DRAFT)
+  isFeatured  Boolean        @default(false)
+  publishedAt DateTime?
+
+  // SEO metadata (generated automatically, with manual overrides)
+  seoTitle       String? @db.VarChar(250)
+  seoDescription String? @db.VarChar(320)
+
+  // Admin relationships
+  createdBy      String    @db.Uuid
+  createdByAdmin AdminUser @relation("BlogPostCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  updatedBy      String?    @db.Uuid
+  updatedByAdmin AdminUser? @relation("BlogPostUpdatedBy", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([status, publishedAt])
+  @@index([isFeatured, status])
+  @@index([createdAt])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("blog_posts")
+}
